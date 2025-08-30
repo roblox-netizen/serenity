@@ -1,0 +1,346 @@
+-- ===================== Services =====================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ===================== Settings =====================
+local FOV = 200
+local FOVFilled = false
+local LockButton = Enum.UserInputType.MouseButton2
+local Holding = false
+local LockedTarget = nil
+local TargetPart = "Head"
+local AimbotEnabled = true
+local ESPEnabled = true
+local SkeletonESPEnabled = true
+local FullbrightEnabled = false
+local aimSmooth = 0.4
+local FlightEnabled = false
+local flightKey = Enum.KeyCode.F
+local flightSpeed = 50
+local flightBV
+
+-- ===================== Wait for PlayerGui =====================
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- ===================== Loading Screen =====================
+do
+    local loadScreen = Instance.new("ScreenGui", PlayerGui)
+    loadScreen.Name = "SerenityLoad"
+
+    local bg = Instance.new("Frame", loadScreen)
+    bg.Size = UDim2.new(1,0,1,0)
+    bg.Position = UDim2.new(0,0,0,0)
+    bg.BackgroundColor3 = Color3.new(0,0,0)
+
+    local gradient = Instance.new("UIGradient", bg)
+    gradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(0,0,0)), ColorSequenceKeypoint.new(1,Color3.fromRGB(0,150,255))})
+    gradient.Rotation = 90
+
+    RunService.RenderStepped:Wait()
+    local centerX = Camera.ViewportSize.X/2
+    local centerY = Camera.ViewportSize.Y/2
+
+    local word = "Serenity"
+    local letters = {}
+    for i = 1,#word do
+        local letter = Instance.new("TextLabel")
+        letter.Size = UDim2.new(0,0,0,0)
+        letter.Position = UDim2.fromOffset(centerX,centerY)
+        letter.BackgroundTransparency = 1
+        letter.Text = word:sub(i,i)
+        letter.TextColor3 = Color3.fromRGB(100,200,255)
+        letter.Font = Enum.Font.SourceSansBold
+        letter.TextScaled = true
+        letter.AnchorPoint = Vector2.new(0.5,0.5)
+        letter.Parent = bg
+        table.insert(letters, letter)
+    end
+
+    for i,letter in ipairs(letters) do
+        local tween1 = TweenService:Create(letter, TweenInfo.new(0.5), {Size=UDim2.new(0,50,0,50), Position=UDim2.fromOffset(centerX + (i-#letters/2)*50, centerY)})
+        tween1:Play()
+        tween1.Completed:Wait()
+    end
+    wait(0.5)
+    loadScreen:Destroy()
+end
+
+-- ===================== GUI =====================
+local gui = Instance.new("ScreenGui", PlayerGui)
+gui.Name = "SerenityGUI"
+
+-- Main Menu
+local menu = Instance.new("Frame")
+menu.Size = UDim2.new(0, 300, 0, 400)
+menu.Position = UDim2.new(0,20,0,20)
+menu.BackgroundColor3 = Color3.fromRGB(30,30,30)
+menu.BorderSizePixel = 2
+menu.Active = true
+menu.Draggable = true
+menu.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1,0,0,25)
+title.Position = UDim2.new(0,0,0,0)
+title.BackgroundColor3 = Color3.fromRGB(60,60,60)
+title.BorderSizePixel = 1
+title.Text = "Serenity"
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 18
+title.Parent = menu
+
+-- Tabs
+local tabs, sections = {}, {}
+
+local function createTab(name,xPos)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0,100,0,25)
+    btn.Position = UDim2.new(0,xPos,0,30)
+    btn.BackgroundColor3 = Color3.fromRGB(80,80,80)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(255,255,255)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 16
+    btn.Parent = menu
+    btn.MouseButton1Click:Connect(function()
+        for _,s in pairs(sections) do s.Visible=false end
+        if sections[name] then sections[name].Visible=true end
+    end)
+    tabs[name]=btn
+    return btn
+end
+
+local function createSection(name,yPos,height)
+    local section = Instance.new("Frame")
+    section.Size = UDim2.new(1,-10,0,height)
+    section.Position = UDim2.new(0,5,0,yPos)
+    section.BackgroundColor3 = Color3.fromRGB(50,50,50)
+    section.Visible=false
+    section.Parent=menu
+    sections[name]=section
+    return section
+end
+
+createTab("Combat",10)
+createTab("Render",120)
+createTab("Movement",230)
+
+local combatSec = createSection("Combat",60,150)
+local renderSec = createSection("Render",60,150)
+local movementSec = createSection("Movement",60,150)
+
+-- ===================== Toggles & Sliders =====================
+local function makeToggle(parent,name,default,yOffset,callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0,parent.AbsoluteSize.X-10,0,25)
+    btn.Position = UDim2.new(0,5,0,yOffset)
+    btn.BackgroundColor3 = default and Color3.fromRGB(80,200,80) or Color3.fromRGB(120,120,120)
+    btn.Text = name..": "..(default and "ON" or "OFF")
+    btn.TextColor3 = Color3.fromRGB(0,0,0)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 14
+    btn.Parent = parent
+    btn.MouseButton1Click:Connect(function()
+        default = not default
+        btn.BackgroundColor3 = default and Color3.fromRGB(80,200,80) or Color3.fromRGB(120,120,120)
+        btn.Text = name..": "..(default and "ON" or "OFF")
+        callback(default)
+    end)
+end
+
+local function createSlider(parent,name,min,max,default,yOffset,callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0,parent.AbsoluteSize.X-10,0,25)
+    frame.Position = UDim2.new(0,5,0,yOffset)
+    frame.BackgroundColor3 = Color3.fromRGB(60,60,60)
+    frame.Parent=parent
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new((default-min)/(max-min),0,1,0)
+    bar.Position = UDim2.new(0,0,0,0)
+    bar.BackgroundColor3 = Color3.fromRGB(100,200,255)
+    bar.Parent=frame
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1,0,1,0)
+    label.BackgroundTransparency=1
+    label.TextColor3=Color3.fromRGB(255,255,255)
+    label.Font=Enum.Font.SourceSansBold
+    label.TextSize=14
+    label.Text=name..": "..math.floor(default*100)/100
+    label.Parent=frame
+    local dragging=false
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true end
+    end)
+    frame.InputEnded:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType==Enum.UserInputType.MouseMovement then
+            local pos = math.clamp((input.Position.X-frame.AbsolutePosition.X)/frame.AbsoluteSize.X,0,1)
+            local value = min + pos*(max-min)
+            bar.Size=UDim2.new(pos,0,1,0)
+            label.Text=name..": "..math.floor(value*100)/100
+            callback(value)
+        end
+    end)
+end
+
+-- Combat
+makeToggle(combatSec,"Aimbot",AimbotEnabled,5,function(val) AimbotEnabled=val end)
+makeToggle(combatSec,"Skeleton ESP",SkeletonESPEnabled,35,function(val) SkeletonESPEnabled=val end)
+createSlider(combatSec,"Aim Smooth",0.05,1,aimSmooth,65,function(val) aimSmooth=val end)
+-- Target Part Dropdown
+local function createDropdown(parent,name,options,yOffset,callback)
+    local selectedIndex=1
+    local frame = Instance.new("Frame")
+    frame.Size=UDim2.new(0,parent.AbsoluteSize.X-10,0,25)
+    frame.Position=UDim2.new(0,5,0,yOffset)
+    frame.BackgroundColor3 = Color3.fromRGB(60,60,60)
+    frame.BorderSizePixel=2
+    frame.Parent=parent
+    local label = Instance.new("TextLabel")
+    label.Size=UDim2.new(1,-20,1,0)
+    label.Position=UDim2.new(0,0,0,0)
+    label.BackgroundTransparency=1
+    label.TextColor3=Color3.fromRGB(255,255,255)
+    label.Font=Enum.Font.SourceSansBold
+    label.TextSize=14
+    label.Text=name..": "..options[selectedIndex]
+    label.Parent=frame
+    local arrow = Instance.new("TextButton")
+    arrow.Size=UDim2.new(0,20,1,0)
+    arrow.Position=UDim2.new(1,-20,0,0)
+    arrow.BackgroundTransparency=1
+    arrow.Text="▼"
+    arrow.TextColor3=Color3.fromRGB(255,255,255)
+    arrow.Font=Enum.Font.SourceSansBold
+    arrow.TextSize=14
+    arrow.Parent=frame
+    arrow.MouseButton1Click:Connect(function()
+        selectedIndex=selectedIndex+1
+        if selectedIndex>#options then selectedIndex=1 end
+        label.Text=name..": "..options[selectedIndex]
+        callback(options[selectedIndex])
+    end)
+end
+createDropdown(combatSec,"Target Part",{"Head","Torso","HumanoidRootPart"},95,function(val) TargetPart=val end)
+
+-- Render
+makeToggle(renderSec,"ESP",ESPEnabled,5,function(val) ESPEnabled=val end)
+makeToggle(renderSec,"Fullbright",FullbrightEnabled,35,function(val)
+    FullbrightEnabled=val
+    if val then
+        Lighting.Ambient=Color3.new(1,1,1)
+        Lighting.Brightness=2
+        Lighting.ClockTime=12
+        Lighting.FogEnd=100000
+        Lighting.GlobalShadows=false
+    else
+        Lighting.Ambient=Color3.fromRGB(128,128,128)
+        Lighting.Brightness=1
+        Lighting.ClockTime=14
+        Lighting.FogEnd=1000
+        Lighting.GlobalShadows=true
+    end
+end)
+makeToggle(renderSec,"FOV Filled",FOVFilled,65,function(val) FOVFilled=val end)
+createSlider(renderSec,"FOV",50,500,FOV,95,function(val) FOV=val end)
+
+-- Movement
+makeToggle(movementSec,"Flight",FlightEnabled,5,function(val)
+    FlightEnabled=val
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if FlightEnabled and hrp and not flightBV then
+        flightBV=Instance.new("BodyVelocity")
+        flightBV.MaxForce=Vector3.new(1e5,1e5,1e5)
+        flightBV.Velocity=Vector3.new(0,0,0)
+        flightBV.Parent=hrp
+    elseif flightBV then
+        flightBV:Destroy()
+        flightBV=nil
+    end
+end)
+createDropdown(movementSec,"Flight Key",{Enum.KeyCode.F.Name,Enum.KeyCode.E.Name,Enum.KeyCode.Space.Name},35,function(val)
+    if val=="F" then flightKey=Enum.KeyCode.F elseif val=="E" then flightKey=Enum.KeyCode.E else flightKey=Enum.KeyCode.Space end
+end)
+createSlider(movementSec,"Flight Speed",10,200,flightSpeed,65,function(val) flightSpeed=val end)
+
+-- ===================== FOV Circle =====================
+local circle = Instance.new("ImageLabel")
+circle.AnchorPoint=Vector2.new(0.5,0.5)
+circle.Size=UDim2.fromOffset(FOV*2,FOV*2)
+circle.Position=UDim2.fromScale(0.5,0.5)
+circle.BackgroundTransparency=1
+circle.Image="rbxassetid://3570695787"
+circle.ImageColor3=Color3.fromRGB(255,0,0)
+circle.ImageTransparency=0.7
+circle.Visible=true
+circle.Parent=gui
+
+-- ===================== All Player ESP =====================
+local espFolder = Instance.new("Folder",gui)
+espFolder.Name="ESP"
+
+local skeletonLines = {}
+RunService.RenderStepped:Connect(function()
+    -- ESP/Skeleton
+    for _,player in pairs(Players:GetPlayers()) do
+        if player==LocalPlayer then continue end
+        local char=player.Character
+        if char and char:FindFirstChild("Humanoid") and char.Humanoid.Health>0 then
+            -- Skeleton
+            if SkeletonESPEnabled then
+                local joints={
+                    {"Head","UpperTorso"},{"UpperTorso","LeftUpperArm"},{"UpperTorso","RightUpperArm"},
+                    {"UpperTorso","LowerTorso"},{"LowerTorso","LeftUpperLeg"},{"LowerTorso","RightUpperLeg"},
+                    {"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+                    {"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
+                    {"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+                    {"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"}
+                }
+                for _,j in pairs(joints) do
+                    local p1,p2=char:FindFirstChild(j[1]),char:FindFirstChild(j[2])
+                    if p1 and p2 then
+                        local key=player.Name..j[1]..j[2]
+                        if not skeletonLines[key] then
+                            local line=Instance.new("LineHandleAdornment")
+                            line.Color=Color3.fromRGB(255,0,0)
+                            line.Thickness=2
+                            line.Adornee=workspace.Terrain
+                            line.ZIndex=10
+                            line.Parent=gui
+                            skeletonLines[key]=line
+                        end
+                        skeletonLines[key].From=p1.Position
+                        skeletonLines[key].To=p2.Position
+                    end
+                end
+            end
+        end
+    end
+
+    -- Flight
+    if FlightEnabled and flightBV and LocalPlayer.Character then
+        local hrp=LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local vel=Vector3.new()
+            if UserInputService:IsKeyDown(flightKey) then
+                vel=Camera.CFrame.LookVector*flightSpeed
+            end
+            flightBV.Velocity=vel
+        end
+    end
+
+    -- FOV Circle position
+    local mousePos = UserInputService:GetMouseLocation()
+    circle.Position=UDim2.fromOffset(mousePos.X,mousePos.Y)
+    circle.Size=UDim2.fromOffset(FOV*2,FOV*2)
+    circle.ImageTransparency=FOVFilled and 0.3 or 0.7
+end)
+
